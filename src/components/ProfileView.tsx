@@ -112,6 +112,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             >
               🏪 حساب بائع (متجر)
             </button>
+            <button
+              onClick={() => quickSwitch("admin")}
+              className="col-span-2 p-2.5 bg-purple-50 dark:bg-purple-950/50 rounded-2xl text-xs font-bold text-purple-700 dark:text-purple-300 text-center hover:bg-purple-100 transition"
+            >
+              🛡️ حساب مدير عام (Admin)
+            </button>
           </div>
         </div>
       </div>

@@ -597,7 +597,9 @@ export function queryOne<T = any>(db: Database, sql: string, params: any[] = [])
 }
 
 export function execute(db: Database, sql: string, params: any[] = []): void {
-  db.run(sql, params);
+  // sql.js throws on `undefined` bind values; normalize to null so
+  // COALESCE-based partial updates work when a field is simply omitted.
+  db.run(sql, params.map((p) => (p === undefined ? null : p)));
   persistDatabase();
 }
 
