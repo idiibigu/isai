@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
-import { Product, Store, StorePlan } from "../types";
+import { Product, Store, StorePlan, PlanInfo, Subscription } from "../types";
 import { 
   Store as StoreIcon, 
   Plus, 
@@ -55,11 +55,113 @@ export const SellerDashboard: React.FC = () => {
   const [subToast, setSubToast] = useState("");
   const [subError, setSubError] = useState("");
 
+  // Plans, InstaPay account info & pending receipt fetched from server (admin-configurable)
+  const [plans, setPlans] = useState<PlanInfo[]>([]);
+  const [extraProductPrice, setExtraProductPrice] = useState(10);
+  const [instapayAccount, setInstapayAccount] = useState({ ipa: "souqai@instapay", phone: "01012345678", name: "منصة سوق AI مصر", bank: "" });
+  const [pendingReceipt, setPendingReceipt] = useState<Subscription | null>(null);
+
+  const fetchSubscriptionInfo = async () => {
+    try {
+      const plansRes = await fetch("/api/subscriptions/plans");
+      const plansData = await plansRes.json();
+      if (plansData.plans) setPlans(plansData.plans);
+      if (plansData.extraProductPrice) setExtraProductPrice(plansData.extraProductPrice);
+      if (plansData.instapayAccount) setInstapayAccount(plansData.instapayAccount);
+
+      if (token) {
+        const myRes = await fetch("/api/subscriptions/my", {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (myRes.ok) {
+          const myData = await myRes.json();
+          setPendingReceipt(myData.pendingReceipt || null);
+        }
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    fetchSubscriptionInfo();
+  }, [token]);
+
+  const getPlanInfo = (planId: StorePlan) => plans.find(p => p.id === planId);
+
+  // Store Settings State
+  const [storeName, setStoreName] = useState(store?.name || "");
+  const [storeDesc, setStoreDesc] = useState(store?.description || "");
+  const [storeCategory, setStoreCategory] = useState(store?.category || "");
+  const [storePhone, setStorePhone] = useState(store?.phone || "");
+  const [storeWhatsapp, setStoreWhatsapp] = useState(store?.whatsapp || "");
+  const [storeAddress, setStoreAddress] = useState(store?.address || "");
+  const [storeCity, setStoreCity] = useState(store?.city || "القاهرة");
+  const [storeLogo, setStoreLogo] = useState(store?.logo || "");
+  const [storeCover, setStoreCover] = useState(store?.cover || "");
+  const [isSavingStore, setIsSavingStore] = useState(false);
+  const [storeSettingsToast, setStoreSettingsToast] = useState("");
+  const [storeSettingsError, setStoreSettingsError] = useState("");
+
+  useEffect(() => {
+    if (store) {
+      setStoreName(store.name || "");
+      setStoreDesc(store.description || "");
+      setStoreCategory(store.category || "");
+      setStorePhone(store.phone || "");
+      setStoreWhatsapp(store.whatsapp || "");
+      setStoreAddress(store.address || "");
+      setStoreCity(store.city || "القاهرة");
+      setStoreLogo(store.logo || "");
+      setStoreCover(store.cover || "");
+    }
+  }, [store]);
+
+  const handleSaveStoreSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!store) return;
+    setStoreSettingsError("");
+    setStoreSettingsToast("");
+    setIsSavingStore(true);
+    try {
+      const res = await fetch(`/api/stores/${store.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          name: storeName.trim(),
+          description: storeDesc.trim(),
+          category: storeCategory.trim(),
+          phone: storePhone.trim(),
+          whatsapp: storeWhatsapp.trim(),
+          address: storeAddress.trim(),
+          city: storeCity,
+          logo: storeLogo.trim(),
+          cover: storeCover.trim()
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.store) {
+        setStore(data.store);
+        setStoreSettingsToast("تم حفظ بيانات المتجر بنجاح");
+        refreshUser();
+      } else {
+        setStoreSettingsError(data.error || "تعذر حفظ بيانات المتجر");
+      }
+    } catch (err) {
+      setStoreSettingsError("تعذر الاتصال بالخادم");
+    } finally {
+      setIsSavingStore(false);
+    }
+  };
+
   // Quota calculation
   const planLimits: Record<StorePlan, number> = {
-    free: 5,
-    basic: 20,
-    pro: 50,
+    free: getPlanInfo("free")?.maxProducts ?? 5,
+    basic: getPlanInfo("basic")?.maxProducts ?? 20,
+    pro: getPlanInfo("pro")?.maxProducts ?? 50,
   };
 
   const currentPlan = store?.plan || "free";
@@ -235,7 +337,7 @@ export const SellerDashboard: React.FC = () => {
     setIsSubmittingSub(true);
 
     try {
-      const res = await fetch("/api/subscriptions", {
+      const res = await fetch("/api/subscriptions/submit-receipt", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -243,6 +345,7 @@ export const SellerDashboard: React.FC = () => {
         },
         body: JSON.stringify({
           plan: selectedPlan,
+          amount: getSubTotalAmount(),
           extra_count: selectedPlan === "extra" ? extraProductsCount : 0,
           instapay_reference: instapayRef.trim(),
           receipt_image: receiptImage.trim() || "https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?w=400"
@@ -252,9 +355,10 @@ export const SellerDashboard: React.FC = () => {
       const data = await res.json();
 
       if (res.ok) {
-        setSubToast("تم إرسال إيصال الدفع للإدارة بنجاح! سيتم تفعيل باقتك فور مراجعة التحويل.");
+        setSubToast(data.message || "تم إرسال إيصال الدفع للإدارة بنجاح! سيتم تفعيل باقتك فور مراجعة التحويل.");
         setInstapayRef("");
         setReceiptImage("");
+        fetchSubscriptionInfo();
       } else {
         setSubError(data.error || "فشل إرسال طلب الاشتراك");
       }
@@ -266,9 +370,9 @@ export const SellerDashboard: React.FC = () => {
   };
 
   const getSubTotalAmount = () => {
-    if (selectedPlan === "basic") return 100;
-    if (selectedPlan === "pro") return 250;
-    if (selectedPlan === "extra") return extraProductsCount * 10;
+    if (selectedPlan === "basic") return getPlanInfo("basic")?.price ?? 200;
+    if (selectedPlan === "pro") return getPlanInfo("pro")?.price ?? 500;
+    if (selectedPlan === "extra") return extraProductsCount * extraProductPrice;
     return 0;
   };
 
@@ -336,7 +440,7 @@ export const SellerDashboard: React.FC = () => {
       </div>
 
       {/* Tabs Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-800">
+      <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-800">
         <button
           onClick={() => setActiveTab("products")}
           className={`py-2 text-xs font-bold rounded-xl transition ${
@@ -345,7 +449,7 @@ export const SellerDashboard: React.FC = () => {
               : "text-slate-600 dark:text-slate-400"
           }`}
         >
-          إدارة المنتجات ({products.length})
+          المنتجات ({products.length})
         </button>
 
         <button
@@ -357,7 +461,19 @@ export const SellerDashboard: React.FC = () => {
           }`}
         >
           <CreditCard className="w-3.5 h-3.5" />
-          <span>الاشتراكات و InstaPay</span>
+          <span>الباقات</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab("store_settings")}
+          className={`py-2 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 ${
+            activeTab === "store_settings"
+              ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm"
+              : "text-slate-600 dark:text-slate-400"
+          }`}
+        >
+          <StoreIcon className="w-3.5 h-3.5" />
+          <span>بيانات المتجر</span>
         </button>
       </div>
 
@@ -488,6 +604,13 @@ export const SellerDashboard: React.FC = () => {
             </div>
           )}
 
+          {pendingReceipt && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
+              <Clock className="w-4 h-4 flex-shrink-0" />
+              <span>لديك إيصال تحويل قيد المراجعة من الإدارة (المبلغ: {pendingReceipt.amount} ج.م). سيتم إعلامك فور الاعتماد.</span>
+            </div>
+          )}
+
           {/* Pricing Plans Selector */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-extrabold text-slate-900 dark:text-white">
@@ -511,11 +634,11 @@ export const SellerDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  إمكانية عرض حتى 20 منتج نشط في المتجر
+                  إمكانية عرض حتى {getPlanInfo("basic")?.maxProducts ?? 20} منتج نشط في المتجر
                 </div>
               </div>
               <div className="text-left font-mono">
-                <div className="font-extrabold text-sm text-blue-600">100 ج.م</div>
+                <div className="font-extrabold text-sm text-blue-600">{getPlanInfo("basic")?.price ?? 200} ج.م</div>
                 <div className="text-[10px] text-slate-400">شهرياً</div>
               </div>
             </div>
@@ -537,11 +660,11 @@ export const SellerDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  إمكانية عرض حتى 50 منتج + شارة متجر مميز في الذكاء الاصطناعي
+                  إمكانية عرض حتى {getPlanInfo("pro")?.maxProducts ?? 50} منتج + شارة متجر مميز في الذكاء الاصطناعي
                 </div>
               </div>
               <div className="text-left font-mono">
-                <div className="font-extrabold text-sm text-purple-600">250 ج.م</div>
+                <div className="font-extrabold text-sm text-purple-600">{getPlanInfo("pro")?.price ?? 500} ج.م</div>
                 <div className="text-[10px] text-slate-400">شهرياً</div>
               </div>
             </div>
@@ -561,12 +684,12 @@ export const SellerDashboard: React.FC = () => {
                     منتجات إضافية مخصصة
                   </span>
                   <div className="text-[11px] text-slate-500">
-                    10 جنيه لكل منتج إضافي إضافي دائم
+                    {extraProductPrice} جنيه لكل منتج إضافي دائم
                   </div>
                 </div>
                 <div className="text-left font-mono">
                   <div className="font-extrabold text-sm text-slate-900 dark:text-white">
-                    {extraProductsCount * 10} ج.م
+                    {extraProductsCount * extraProductPrice} ج.م
                   </div>
                 </div>
               </div>
@@ -615,15 +738,15 @@ export const SellerDashboard: React.FC = () => {
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between p-2 rounded-xl bg-white/10">
                 <span className="text-slate-300">عنوان الدفع IPA:</span>
-                <span className="font-mono font-bold text-purple-200 select-all">souq-ai@instapay</span>
+                <span className="font-mono font-bold text-purple-200 select-all">{instapayAccount.ipa}</span>
               </div>
               <div className="flex items-center justify-between p-2 rounded-xl bg-white/10">
                 <span className="text-slate-300">رقم الهاتف / المحفظة:</span>
-                <span className="font-mono font-bold text-purple-200 select-all">01011223344</span>
+                <span className="font-mono font-bold text-purple-200 select-all">{instapayAccount.phone}</span>
               </div>
               <div className="flex items-center justify-between p-2 rounded-xl bg-white/10">
                 <span className="text-slate-300">اسم المستلم:</span>
-                <span className="font-bold text-purple-200">سوق AI للتقنية والتجارة</span>
+                <span className="font-bold text-purple-200">{instapayAccount.name}</span>
               </div>
             </div>
 
@@ -675,6 +798,143 @@ export const SellerDashboard: React.FC = () => {
           </form>
 
         </div>
+      )}
+
+      {/* TAB 3: Store Settings */}
+      {activeTab === "store_settings" && (
+        <form onSubmit={handleSaveStoreSettings} className="space-y-4 animate-in fade-in duration-150">
+
+          {storeSettingsToast && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              <span>{storeSettingsToast}</span>
+            </div>
+          )}
+
+          {storeSettingsError && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/80 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+              <span>{storeSettingsError}</span>
+            </div>
+          )}
+
+          <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-3.5 shadow-xs">
+            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white">
+              البيانات العامة للمتجر:
+            </h4>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">اسم المتجر: *</label>
+              <input
+                type="text"
+                required
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">وصف المتجر:</label>
+              <textarea
+                rows={2}
+                value={storeDesc}
+                onChange={(e) => setStoreDesc(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">تصنيف المتجر:</label>
+                <input
+                  type="text"
+                  value={storeCategory}
+                  onChange={(e) => setStoreCategory(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">المدينة:</label>
+                <select
+                  value={storeCity}
+                  onChange={(e) => setStoreCity(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="القاهرة">القاهرة</option>
+                  <option value="الجيزة">الجيزة</option>
+                  <option value="الإسكندرية">الإسكندرية</option>
+                  <option value="المنصورة">المنصورة</option>
+                  <option value="طنطا">طنطا</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">هاتف المتجر:</label>
+                <input
+                  type="text"
+                  value={storePhone}
+                  onChange={(e) => setStorePhone(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs font-mono text-slate-900 dark:text-slate-100"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">واتساب المتجر:</label>
+                <input
+                  type="text"
+                  value={storeWhatsapp}
+                  onChange={(e) => setStoreWhatsapp(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs font-mono text-slate-900 dark:text-slate-100"
+                  dir="ltr"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">عنوان المتجر التفصيلي:</label>
+              <input
+                type="text"
+                value={storeAddress}
+                onChange={(e) => setStoreAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">رابط شعار المتجر (Logo):</label>
+              <input
+                type="url"
+                value={storeLogo}
+                onChange={(e) => setStoreLogo(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">رابط صورة غلاف المتجر (Cover):</label>
+              <input
+                type="url"
+                value={storeCover}
+                onChange={(e) => setStoreCover(e.target.value)}
+                placeholder="https://..."
+                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSavingStore}
+            className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-bold text-xs shadow-md active:scale-95 transition disabled:opacity-50"
+          >
+            {isSavingStore ? "جاري الحفظ..." : "حفظ بيانات المتجر"}
+          </button>
+
+        </form>
       )}
 
       {/* Modal: Add or Edit Product */}
