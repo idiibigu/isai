@@ -1,0 +1,6 @@
+{
+  "name": "سوق AI",
+  "description": "منصة تجارة إلكترونية ذكية تربط المشترين بالبائعين عبر شات ذكاء اصطناعي تفاعلي وإدارة شاملة للطلبات والباقات والمتاجر.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
