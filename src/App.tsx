@@ -37,6 +37,12 @@ function MainAppShell() {
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
+    if (user?.role === "admin") {
+      setActiveTab("profile");
+    }
+  }, [user?.role]);
+
+  useEffect(() => {
     if (user?.role === "seller") {
       fetch("/api/orders/store", {
         headers: { Authorization: `Bearer ${localStorage.getItem("souq_token")}` }

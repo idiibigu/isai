@@ -94,29 +94,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           تسجيل الدخول / إنشاء حساب جديد
         </button>
 
-        {/* Quick switch guide */}
+        {/* Quick Demo Switcher */}
         <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-            أو جرّب أحد الحسابات التجريبية فوراً:
+            أو جرّب أحد الحسابات التجريبية:
           </span>
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => quickSwitch("buyer")}
-              className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-slate-200 text-right hover:bg-slate-200 transition"
+              className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-slate-200 text-center hover:bg-slate-200 transition"
             >
               👤 حساب مشتري
             </button>
             <button
               onClick={() => quickSwitch("seller")}
-              className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-slate-200 text-right hover:bg-slate-200 transition"
+              className="p-2.5 bg-slate-100 dark:bg-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-slate-200 text-center hover:bg-slate-200 transition"
             >
               🏪 حساب بائع (متجر)
-            </button>
-            <button
-              onClick={() => quickSwitch("admin")}
-              className="col-span-2 p-2.5 bg-purple-50 dark:bg-purple-950/50 rounded-2xl text-xs font-bold text-purple-700 dark:text-purple-300 text-center hover:bg-purple-100 transition"
-            >
-              🛡️ لوحة تحكم المدير العام
             </button>
           </div>
         </div>

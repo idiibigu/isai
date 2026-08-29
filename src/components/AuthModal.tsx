@@ -18,12 +18,14 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialMode?: "login" | "register_buyer" | "register_seller";
+  onLoginSuccess?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   initialMode = "login",
+  onLoginSuccess
 }) => {
   if (!isOpen) return null;
 
@@ -59,6 +61,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const res = await login(loginEmail, loginPass);
     setIsLoading(false);
     if (res.success) {
+      if (onLoginSuccess) onLoginSuccess();
       onClose();
     } else {
       setErrorMsg(res.error || "فشل تسجيل الدخول");
@@ -365,30 +368,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </form>
           )}
 
-          {/* Quick Demo Switcher Options */}
+          {/* Quick Demo Switcher for Public Testing - NO ADMIN BUTTON */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2 text-center">
-            <span className="text-[10px] text-slate-400">أو الدخول بنقرة واحدة كحساب تجريبي:</span>
-            <div className="flex gap-1.5 justify-center">
+            <span className="text-[10px] text-slate-400">حسابات تجريبية سريعة:</span>
+            <div className="flex gap-2 justify-center">
               <button
                 type="button"
-                onClick={() => { quickSwitch("buyer"); onClose(); }}
-                className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[10px] font-bold"
+                onClick={() => { quickSwitch("buyer"); if (onLoginSuccess) onLoginSuccess(); onClose(); }}
+                className="px-3.5 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-[11px] font-bold hover:bg-blue-100 transition"
               >
-                مشتري (محمد)
+                مشتري (محمد علي)
               </button>
               <button
                 type="button"
-                onClick={() => { quickSwitch("seller"); onClose(); }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold"
+                onClick={() => { quickSwitch("seller"); if (onLoginSuccess) onLoginSuccess(); onClose(); }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 transition"
               >
-                بائع (تيك زون)
-              </button>
-              <button
-                type="button"
-                onClick={() => { quickSwitch("admin"); onClose(); }}
-                className="px-3 py-1.5 rounded-xl bg-purple-50 dark:bg-purple-950 text-purple-700 dark:text-purple-300 text-[10px] font-bold"
-              >
-                المدير العام
+                بائع (متجر تيك زون)
               </button>
             </div>
           </div>

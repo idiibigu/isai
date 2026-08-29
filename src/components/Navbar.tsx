@@ -77,106 +77,81 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Action Controls */}
         <div className="flex items-center gap-2">
           
-          {/* Quick Role Switcher Button */}
-          <div className="relative">
+          {/* User Account / Login Button */}
+          {!user ? (
             <button
-              onClick={() => setShowRoleMenu(!showRoleMenu)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl text-xs font-bold border transition-all active:scale-95 ${getRoleBadgeColor()}`}
-              title="تبديل نوع الحساب للتجربة"
+              onClick={onOpenAuth}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm active:scale-95 transition-all"
+              title="تسجيل الدخول"
             >
-              {user?.role === "admin" && <ShieldCheck className="w-3.5 h-3.5" />}
-              {user?.role === "seller" && <Store className="w-3.5 h-3.5" />}
-              {user?.role === "buyer" && <UserCheck className="w-3.5 h-3.5" />}
-              {!user && <UserIcon className="w-3.5 h-3.5" />}
-              <span className="max-w-[75px] truncate">{getRoleLabel()}</span>
-              <ChevronDown className="w-3 h-3 opacity-70" />
+              <UserIcon className="w-3.5 h-3.5" />
+              <span>دخول</span>
             </button>
+          ) : (
+            <div className="relative">
+              <button
+                onClick={() => setShowRoleMenu(!showRoleMenu)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl text-xs font-bold border transition-all active:scale-95 ${getRoleBadgeColor()}`}
+                title="خيارات الحساب"
+              >
+                {user.role === "admin" && <ShieldCheck className="w-3.5 h-3.5" />}
+                {user.role === "seller" && <Store className="w-3.5 h-3.5" />}
+                {user.role === "buyer" && <UserCheck className="w-3.5 h-3.5" />}
+                <span className="max-w-[85px] truncate">{getRoleLabel()}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
 
-            {/* Role Switcher Dropdown */}
-            {showRoleMenu && (
-              <>
-                <div 
-                  className="fixed inset-0 z-40" 
-                  onClick={() => setShowRoleMenu(false)} 
-                />
-                <div className="absolute left-0 mt-2 w-60 bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 text-right">
-                  <div className="px-3 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <span>تبديل الدور للتجربة الفورية</span>
-                    <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                  </div>
-                  
-                  <div className="space-y-1 pt-1">
-                    <button
-                      onClick={() => { quickSwitch("buyer"); setShowRoleMenu(false); }}
-                      className={`w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-blue-50 dark:hover:bg-slate-800 transition ${user?.role === "buyer" ? "text-blue-600 font-bold bg-blue-50/70 dark:bg-slate-800/80" : "text-slate-700 dark:text-slate-300"}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-blue-500" />
-                        <span>حساب مشتري (محمد الشناوي)</span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">طلبات وشات</span>
-                    </button>
+              {/* User Account Dropdown Menu */}
+              {showRoleMenu && (
+                <>
+                  <div 
+                    className="fixed inset-0 z-40" 
+                    onClick={() => setShowRoleMenu(false)} 
+                  />
+                  <div className="absolute left-0 mt-2 w-56 bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 text-right">
+                    <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.name}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{user.email}</p>
+                    </div>
+                    
+                    <div className="space-y-1 pt-1.5">
+                      <button
+                        onClick={() => { onNavigateTab("profile"); setShowRoleMenu(false); }}
+                        className="w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 transition text-slate-700 dark:text-slate-300 font-medium"
+                      >
+                        <div className="flex items-center gap-2">
+                          {user.role === "admin" ? <ShieldCheck className="w-3.5 h-3.5 text-purple-600" /> : user.role === "seller" ? <Store className="w-3.5 h-3.5 text-emerald-600" /> : <UserIcon className="w-3.5 h-3.5 text-blue-600" />}
+                          <span>{user.role === "admin" ? "لوحة تحكم المنصة" : user.role === "seller" ? "لوحة تحكم المتجر" : "الملف الشخصي"}</span>
+                        </div>
+                      </button>
 
-                    <button
-                      onClick={() => { quickSwitch("seller"); setShowRoleMenu(false); }}
-                      className={`w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-emerald-50 dark:hover:bg-slate-800 transition ${user?.role === "seller" && user?.store?.name?.includes("تيك زون") ? "text-emerald-600 font-bold bg-emerald-50/70 dark:bg-slate-800/80" : "text-slate-700 dark:text-slate-300"}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                        <span>بائع 1 (تيك زون إلكترونيات)</span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">باقة أساسية</span>
-                    </button>
+                      {user.role === "buyer" && (
+                        <button
+                          onClick={() => { onNavigateTab("orders"); setShowRoleMenu(false); }}
+                          className="w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 transition text-slate-700 dark:text-slate-300 font-medium"
+                        >
+                          <div className="flex items-center gap-2">
+                            <ShoppingBag className="w-3.5 h-3.5 text-blue-500" />
+                            <span>طلباتي ومشترياتي</span>
+                          </div>
+                        </button>
+                      )}
+                    </div>
 
-                    <button
-                      onClick={() => { quickSwitch("seller_2"); setShowRoleMenu(false); }}
-                      className="w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-emerald-50 dark:hover:bg-slate-800 transition text-slate-700 dark:text-slate-300"
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                        <span>بائع 2 (إليجانس فاشون)</span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">باقة مجانية</span>
-                    </button>
-
-                    <button
-                      onClick={() => { quickSwitch("admin"); setShowRoleMenu(false); }}
-                      className={`w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-purple-50 dark:hover:bg-slate-800 transition ${user?.role === "admin" ? "text-purple-600 font-bold bg-purple-50/70 dark:bg-slate-800/80" : "text-slate-700 dark:text-slate-300"}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-purple-500" />
-                        <span>لوحة المدير العام (أحمد منصور)</span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">مراجعة واشتراكات</span>
-                    </button>
-
-                    <button
-                      onClick={() => { quickSwitch("visitor"); setShowRoleMenu(false); }}
-                      className={`w-full text-right px-3 py-2 rounded-2xl text-xs flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 transition ${!user ? "text-slate-900 dark:text-white font-bold" : "text-slate-600 dark:text-slate-400"}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-slate-400" />
-                        <span>تصفح كزائر (بدون تسجيل)</span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">تصفح حر</span>
-                    </button>
-                  </div>
-
-                  {user && (
-                    <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800">
+                    <div className="pt-1.5 mt-1.5 border-t border-slate-100 dark:border-slate-800">
                       <button
                         onClick={() => { logout(); setShowRoleMenu(false); }}
-                        className="w-full text-right px-3 py-2 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl"
+                        className="w-full text-right px-3 py-2 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-2xl font-medium transition"
                       >
                         <LogOut className="w-3.5 h-3.5" />
                         <span>تسجيل الخروج</span>
                       </button>
                     </div>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Theme Toggle Button */}
           <button

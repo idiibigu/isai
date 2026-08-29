@@ -3,8 +3,8 @@ import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import bcrypt from "bcryptjs";
-import { getDb, queryAll, queryOne, execute } from "./server/db";
-import { processShoppingChat } from "./server/gemini";
+import { getDb, queryAll, queryOne, execute, getPlatformSettings, updatePlatformSettings, resetDatabase } from "./server/db";
+import { processShoppingChat, testAiConnection } from "./server/ai";
 
 const app = express();
 const PORT = 3000;
@@ -190,6 +190,32 @@ app.get("/api/auth/me", async (req: AuthRequest, res) => {
   }
   const { password_hash, ...safeUser } = req.user;
   res.json({ user: safeUser });
+});
+
+app.put("/api/auth/profile", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: "يرجى تسجيل الدخول" });
+    }
+    const { name, phone, address, city } = req.body;
+    const db = await getDb();
+    execute(
+      db,
+      `UPDATE users
+       SET name = COALESCE(?, name),
+           phone = COALESCE(?, phone),
+           address = COALESCE(?, address),
+           city = COALESCE(?, city)
+       WHERE id = ?`,
+      [name, phone, address, city, req.user.id]
+    );
+
+    const updatedUser = queryOne(db, "SELECT * FROM users WHERE id = ?", [req.user.id]);
+    const { password_hash, ...safeUser } = updatedUser;
+    res.json({ success: true, user: safeUser });
+  } catch (error) {
+    res.status(500).json({ error: "فشل تحديث البيانات الشخصية" });
+  }
 });
 
 // Quick switch for demonstration of all 4 roles
@@ -825,7 +851,17 @@ app.patch("/api/orders/:id/status", async (req: AuthRequest, res) => {
 });
 
 // 6. Subscriptions & InstaPay
-app.get("/api/subscriptions/plans", (req, res) => {
+app.get("/api/subscriptions/plans", async (req, res) => {
+  const db = await getDb();
+  const settings = getPlatformSettings(db);
+
+  const basicPrice = parseFloat(settings.plan_basic_price) || 200;
+  const basicLimit = parseInt(settings.plan_basic_limit, 10) || 20;
+  const proPrice = parseFloat(settings.plan_pro_price) || 500;
+  const proLimit = parseInt(settings.plan_pro_limit, 10) || 50;
+  const freeLimit = parseInt(settings.plan_free_limit, 10) || 5;
+  const extraProductPrice = parseFloat(settings.extra_product_price) || 10;
+
   res.json({
     plans: [
       {
@@ -833,10 +869,10 @@ app.get("/api/subscriptions/plans", (req, res) => {
         name: "الباقة المجانية",
         price: 0,
         period: "دائم",
-        maxProducts: 5,
+        maxProducts: freeLimit,
         badge: "للبداية السريعة",
         features: [
-          "حتى 5 منتجات نشطة",
+          `حتى ${freeLimit} منتجات نشطة`,
           "استقبال الطلبات عبر الشات الذكي",
           "إشعارات الطلبات الفورية",
           "تواصل مباشر مع المشترين واتساب",
@@ -846,13 +882,13 @@ app.get("/api/subscriptions/plans", (req, res) => {
       {
         id: "basic",
         name: "الباقة الأساسية",
-        price: 200,
+        price: basicPrice,
         period: "شهرياً",
-        maxProducts: 20,
+        maxProducts: basicLimit,
         badge: "الأكثر طلباً ⭐",
         isPopular: true,
         features: [
-          "حتى 20 منتج نشط",
+          `حتى ${basicLimit} منتج نشط`,
           "ظهور مميز في نتائج البحث وذكاء AI",
           "شعار متجر موثوق",
           "دعم فني مخصص",
@@ -862,12 +898,12 @@ app.get("/api/subscriptions/plans", (req, res) => {
       {
         id: "pro",
         name: "الباقة الاحترافية",
-        price: 500,
+        price: proPrice,
         period: "شهرياً",
-        maxProducts: 50,
+        maxProducts: proLimit,
         badge: "للتجار والشركات 🚀",
         features: [
-          "حتى 50 منتج نشط",
+          `حتى ${proLimit} منتج نشط`,
           "أولوية ترشيح الذكاء الاصطناعي في الشات",
           "شارة بائع ذهبي معتمد",
           "تخصيص غلاف وشعار المتجر",
@@ -875,12 +911,17 @@ app.get("/api/subscriptions/plans", (req, res) => {
         ]
       }
     ],
-    extraProductPrice: 10,
+    extraProductPrice,
     instapayAccount: {
-      ipa: "souqai@instapay",
-      phone: "01012345678",
-      name: "منصة سوق AI مصر",
-      bank: "البنك الأهلي المصري (NBE)"
+      ipa: settings.instapay_ipa || "souqai@instapay",
+      phone: settings.instapay_phone || "01012345678",
+      name: settings.instapay_name || "منصة سوق AI مصر",
+      bank: settings.instapay_bank || "البنك الأهلي المصري (NBE)"
+    },
+    platformSettings: {
+      platformName: settings.platform_name || "سوق AI",
+      supportPhone: settings.support_phone || "01000000001",
+      supportWhatsapp: settings.support_whatsapp || "201000000001"
     }
   });
 });
@@ -973,7 +1014,7 @@ app.post("/api/subscriptions/submit-receipt", async (req: AuthRequest, res) => {
   }
 });
 
-// 7. Admin Moderation Endpoints
+// 7. Admin Moderation & Platform Control Endpoints
 app.get("/api/admin/stats", async (req: AuthRequest, res) => {
   try {
     if (!req.user || req.user.role !== "admin") {
@@ -989,6 +1030,9 @@ app.get("/api/admin/stats", async (req: AuthRequest, res) => {
     const totalSalesRow = queryOne(db, "SELECT SUM(total_amount) as total FROM orders WHERE status != 'cancelled'");
     const totalSales = totalSalesRow ? totalSalesRow.total || 0 : 0;
 
+    const subscriptionsIncomeRow = queryOne(db, "SELECT SUM(amount) as total FROM subscriptions WHERE status = 'approved'");
+    const subscriptionsIncome = subscriptionsIncomeRow ? subscriptionsIncomeRow.total || 0 : 0;
+
     const pendingSubscriptions = queryOne(db, "SELECT COUNT(*) as count FROM subscriptions WHERE status = 'pending'")?.count || 0;
     const pendingStores = queryOne(db, "SELECT COUNT(*) as count FROM stores WHERE status = 'pending'")?.count || 0;
 
@@ -998,6 +1042,7 @@ app.get("/api/admin/stats", async (req: AuthRequest, res) => {
       productsCount,
       ordersCount,
       totalSales,
+      subscriptionsIncome,
       pendingSubscriptions,
       pendingStores
     });
@@ -1020,13 +1065,15 @@ app.get("/api/admin/subscriptions", async (req: AuthRequest, res) => {
   }
 });
 
-app.patch("/api/admin/subscriptions/:id", async (req: AuthRequest, res) => {
+// Update subscription status (Supports PATCH, PUT, and specific approve/reject endpoints)
+const handleSubscriptionModeration = async (req: AuthRequest, res: Response, forcedStatus?: "approved" | "rejected") => {
   try {
     if (!req.user || req.user.role !== "admin") {
       return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
     }
 
-    const { status, notes } = req.body;
+    const status = forcedStatus || req.body.status;
+    const notes = req.body.notes || "";
     if (!status || (status !== "approved" && status !== "rejected")) {
       return res.status(400).json({ error: "الحالة يجب أن تكون approved أو rejected" });
     }
@@ -1044,25 +1091,43 @@ app.patch("/api/admin/subscriptions/:id", async (req: AuthRequest, res) => {
       [status, notes, now, req.params.id]
     );
 
-    // If approved, update store's plan and expiry!
+    // If approved, update store's plan and quota
     if (status === "approved") {
       const expiry = new Date(Date.now() + 30 * 86400000).toISOString();
-      execute(
-        db,
-        `UPDATE stores
-         SET plan = ?,
-             plan_expiry = ?,
-             extra_products = extra_products + ?
-         WHERE id = ?`,
-        [sub.plan, expiry, sub.extra_count || 0, sub.store_id]
-      );
+      if (sub.plan === "extra") {
+        execute(
+          db,
+          `UPDATE stores
+           SET extra_products = extra_products + ?
+           WHERE id = ?`,
+          [sub.extra_count || 0, sub.store_id]
+        );
+      } else {
+        execute(
+          db,
+          `UPDATE stores
+           SET plan = ?,
+               plan_expiry = ?,
+               extra_products = extra_products + ?
+           WHERE id = ?`,
+          [sub.plan, expiry, sub.extra_count || 0, sub.store_id]
+        );
+      }
     }
 
-    res.json({ success: true, message: status === "approved" ? "تم اعتماد الإيصال وتفعيل الباقة بنجاح" : "تم رفض الإيصال" });
+    res.json({
+      success: true,
+      message: status === "approved" ? "تم اعتماد الإيصال وتفعيل الباقة بنجاح" : "تم رفض الإيصال"
+    });
   } catch (error) {
     res.status(500).json({ error: "فشل تحديث حالة الإيصال" });
   }
-});
+};
+
+app.patch("/api/admin/subscriptions/:id", (req: AuthRequest, res) => handleSubscriptionModeration(req, res));
+app.put("/api/admin/subscriptions/:id", (req: AuthRequest, res) => handleSubscriptionModeration(req, res));
+app.put("/api/admin/subscriptions/:id/approve", (req: AuthRequest, res) => handleSubscriptionModeration(req, res, "approved"));
+app.put("/api/admin/subscriptions/:id/reject", (req: AuthRequest, res) => handleSubscriptionModeration(req, res, "rejected"));
 
 app.get("/api/admin/stores", async (req: AuthRequest, res) => {
   try {
@@ -1084,26 +1149,174 @@ app.get("/api/admin/stores", async (req: AuthRequest, res) => {
   }
 });
 
-app.patch("/api/admin/stores/:id/status", async (req: AuthRequest, res) => {
+const handleStoreModeration = async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user || req.user.role !== "admin") {
       return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
     }
-    const { status, plan } = req.body;
+    const { status, plan, extra_products } = req.body;
     const db = await getDb();
     
     execute(
       db,
       `UPDATE stores
        SET status = COALESCE(?, status),
-           plan = COALESCE(?, plan)
+           plan = COALESCE(?, plan),
+           extra_products = COALESCE(?, extra_products)
        WHERE id = ?`,
-      [status, plan, req.params.id]
+      [status, plan, extra_products, req.params.id]
     );
 
-    res.json({ success: true, message: "تم تحديث حالة المتجر بنجاح" });
+    res.json({ success: true, message: "تم تحديث بيانات المتجر بنجاح" });
   } catch (error) {
     res.status(500).json({ error: "فشل تحديث حالة المتجر" });
+  }
+};
+
+app.patch("/api/admin/stores/:id/status", (req: AuthRequest, res) => handleStoreModeration(req, res));
+app.put("/api/admin/stores/:id/status", (req: AuthRequest, res) => handleStoreModeration(req, res));
+app.put("/api/admin/stores/:id/plan", (req: AuthRequest, res) => handleStoreModeration(req, res));
+
+// Admin Users Management
+app.get("/api/admin/users", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    const db = await getDb();
+    const users = queryAll(
+      db,
+      `SELECT u.id, u.name, u.email, u.phone, u.role, u.city, u.address, u.created_at,
+              s.id as store_id, s.name as store_name
+       FROM users u
+       LEFT JOIN stores s ON u.id = s.user_id
+       ORDER BY u.created_at DESC`
+    );
+    res.json({ users });
+  } catch (error) {
+    res.status(500).json({ error: "فشل جلب قائمة المستخدمين" });
+  }
+});
+
+app.patch("/api/admin/users/:id/role", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    const { role } = req.body;
+    if (!["buyer", "seller", "admin"].includes(role)) {
+      return res.status(400).json({ error: "نوع الحساب غير صالح" });
+    }
+
+    const db = await getDb();
+    execute(db, "UPDATE users SET role = ? WHERE id = ?", [role, req.params.id]);
+    res.json({ success: true, message: "تم تغيير صلاحية المستخدم بنجاح" });
+  } catch (error) {
+    res.status(500).json({ error: "فشل تعديل صلاحية المستخدم" });
+  }
+});
+
+app.delete("/api/admin/users/:id", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: "لا يمكنك حذف حساب المدير المسجل به حالياً" });
+    }
+
+    const db = await getDb();
+    execute(db, "DELETE FROM users WHERE id = ?", [req.params.id]);
+    res.json({ success: true, message: "تم حذف المستخدم بنجاح" });
+  } catch (error) {
+    res.status(500).json({ error: "فشل حذف المستخدم" });
+  }
+});
+
+// Admin Platform Settings Endpoints
+app.get("/api/admin/settings", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    const db = await getDb();
+    const settings = getPlatformSettings(db);
+    res.json({ settings });
+  } catch (error) {
+    res.status(500).json({ error: "فشل جلب إعدادات المنصة" });
+  }
+});
+
+app.put("/api/admin/settings", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    const settings = req.body;
+    const db = await getDb();
+    updatePlatformSettings(db, settings);
+    res.json({ success: true, message: "تم حفظ كافة إعدادات المنصة بنجاح", settings: getPlatformSettings(db) });
+  } catch (error) {
+    res.status(500).json({ error: "فشل حفظ الإعدادات" });
+  }
+});
+app.post("/api/admin/settings", (req: AuthRequest, res) => {
+  if (req.user?.role !== "admin") return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+  const db = (app as any).locals?.db;
+  getDb().then(db => {
+    updatePlatformSettings(db, req.body);
+    res.json({ success: true, message: "تم حفظ الإعدادات بنجاح", settings: getPlatformSettings(db) });
+  }).catch(e => res.status(500).json({ error: "فشل حفظ الإعدادات" }));
+});
+
+// Test AI Connection Endpoint
+app.post("/api/admin/ai/test", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    const { provider = "openai", apiKey, model } = req.body;
+    const testResult = await testAiConnection(provider, apiKey, model);
+    res.json(testResult);
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "فشل اختبار الاتصال بالذكاء الاصطناعي" });
+  }
+});
+
+// Admin All Orders List
+app.get("/api/admin/orders", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    const db = await getDb();
+    const orders = queryAll(
+      db,
+      `SELECT o.*, s.name as store_name, s.phone as store_phone
+       FROM orders o
+       JOIN stores s ON o.store_id = s.id
+       ORDER BY o.created_at DESC`
+    ).map(o => ({
+      ...o,
+      items: JSON.parse(o.items || "[]"),
+      status_history: JSON.parse(o.status_history || "[]")
+    }));
+    res.json({ orders });
+  } catch (error) {
+    res.status(500).json({ error: "فشل جلب سجل طلبات المنصة" });
+  }
+});
+
+// Admin Reset / Seed Database
+app.post("/api/admin/db/reset", async (req: AuthRequest, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "صلاحية المدير مطلوبة" });
+    }
+    await resetDatabase();
+    res.json({ success: true, message: "تمت إعادة تعيين وتغذية قاعدة البيانات بنجاح" });
+  } catch (error) {
+    res.status(500).json({ error: "فشل إعادة تعيين قاعدة البيانات" });
   }
 });
 

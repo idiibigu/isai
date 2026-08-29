@@ -146,6 +146,11 @@ function initSchema(db: Database) {
       created_at TEXT NOT NULL,
       UNIQUE(user_id, product_id)
     );
+
+    CREATE TABLE IF NOT EXISTS platform_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
 }
 
@@ -538,6 +543,40 @@ function seedInitialData(db: Database) {
       new Date().toISOString()
     ]
   );
+
+  // 6. Platform Settings
+  const defaultSettings: Record<string, string> = {
+    platform_name: "سوق AI مصر",
+    platform_tagline: "منصة التجارة الذكية بالذكاء الاصطناعي",
+    support_phone: "01000000001",
+    support_whatsapp: "201000000001",
+    support_email: "support@souqai.com",
+    maintenance_mode: "0",
+    allow_new_sellers: "1",
+    min_order_amount: "50",
+    sales_commission_percent: "0",
+    instapay_ipa: "souqai@instapay",
+    instapay_phone: "01012345678",
+    instapay_name: "منصة سوق AI مصر",
+    instapay_bank: "البنك الأهلي المصري (NBE)",
+    plan_free_limit: "5",
+    plan_basic_price: "200",
+    plan_basic_limit: "20",
+    plan_pro_price: "500",
+    plan_pro_limit: "50",
+    extra_product_price: "10",
+    ai_provider: "openai",
+    openai_model: "gpt-4o-mini",
+    openai_api_key: "",
+    ai_system_prompt: "أنت المساعد الذكي وخبير التسوق لمنصة سوق AI في مصر والعالم العربي."
+  };
+
+  for (const [key, value] of Object.entries(defaultSettings)) {
+    db.run(
+      `INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`,
+      [key, value]
+    );
+  }
 }
 
 // SQL Query Helpers for convenience
@@ -560,4 +599,58 @@ export function queryOne<T = any>(db: Database, sql: string, params: any[] = [])
 export function execute(db: Database, sql: string, params: any[] = []): void {
   db.run(sql, params);
   persistDatabase();
+}
+
+export function getPlatformSettings(db: Database): Record<string, string> {
+  // Ensure table exists
+  db.run(`CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  const rows = queryAll<{ key: string; value: string }>(db, "SELECT key, value FROM platform_settings");
+  const result: Record<string, string> = {
+    platform_name: "سوق AI مصر",
+    platform_tagline: "منصة التجارة الذكية بالذكاء الاصطناعي",
+    support_phone: "01000000001",
+    support_whatsapp: "201000000001",
+    support_email: "support@souqai.com",
+    maintenance_mode: "0",
+    allow_new_sellers: "1",
+    min_order_amount: "50",
+    sales_commission_percent: "0",
+    instapay_ipa: "souqai@instapay",
+    instapay_phone: "01012345678",
+    instapay_name: "منصة سوق AI مصر",
+    instapay_bank: "البنك الأهلي المصري (NBE)",
+    plan_free_limit: "5",
+    plan_basic_price: "200",
+    plan_basic_limit: "20",
+    plan_pro_price: "500",
+    plan_pro_limit: "50",
+    extra_product_price: "10",
+    ai_provider: "openai",
+    openai_model: "gpt-4o-mini",
+    openai_api_key: "",
+    ai_system_prompt: "أنت المساعد الذكي وخبير التسوق لمنصة سوق AI في مصر والعالم العربي."
+  };
+  for (const r of rows) {
+    result[r.key] = r.value;
+  }
+  return result;
+}
+
+export function updatePlatformSettings(db: Database, settings: Record<string, any>): void {
+  db.run(`CREATE TABLE IF NOT EXISTS platform_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  for (const [key, value] of Object.entries(settings)) {
+    if (value !== undefined && value !== null) {
+      db.run(`INSERT OR REPLACE INTO platform_settings (key, value) VALUES (?, ?)`, [key, String(value)]);
+    }
+  }
+  persistDatabase();
+}
+
+export async function resetDatabase(): Promise<Database> {
+  const SQL = await initSqlJs();
+  dbInstance = new SQL.Database();
+  initSchema(dbInstance);
+  seedInitialData(dbInstance);
+  persistDatabase();
+  return dbInstance;
 }
